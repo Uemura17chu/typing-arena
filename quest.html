@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>タイピングクエスト｜タイピングアリーナ</title>
+<link rel="stylesheet" href="css/arena.css">
+<style>
+.mons{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:10px}
+.mon{position:relative;background:#fff;border:2px solid #dbe6f2;border-radius:14px;padding:6px;display:flex;flex-direction:column;align-items:center;box-shadow:0 3px 0 #dbe6f2}
+.mon img{height:70px;object-fit:contain}
+.mon b{font-size:13px}
+.mon.lock img{filter:brightness(0) opacity(.25)}
+.mon.lock{cursor:not-allowed}
+.mon.win{border-color:#ffd25e;background:#fffaf0}
+.mon i{position:absolute;right:4px;top:4px;background:var(--red);color:#fff;font-style:normal;font-weight:900;font-size:11px;border-radius:6px;padding:1px 5px}
+.battle{display:flex;justify-content:space-between;align-items:flex-end;max-width:1000px;margin:0 auto;height:calc(100vh - 300px);min-height:230px;padding:0 2%}
+.side{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%}
+.side.me{width:30%}.foe{width:46%}
+#me{max-height:80%;filter:drop-shadow(0 8px 8px #0005)}
+#foe{max-height:70%;max-width:100%;filter:drop-shadow(0 10px 10px #0005)}
+.hp{font-size:clamp(16px,3vw,26px);background:rgba(255,255,255,.9);border-radius:999px;padding:2px 10px;margin-top:4px}
+.fname{font-weight:900;background:rgba(255,255,255,.92);border-radius:999px;padding:3px 14px;margin-bottom:4px}
+.bar{width:80%;height:16px;border-radius:999px;background:rgba(255,255,255,.8);overflow:hidden;box-shadow:inset 0 1px 3px #0003;margin-bottom:6px}
+.bar i{display:block;height:100%;background:linear-gradient(90deg,#4cc985,#2fae66);transition:width .3s}
+.atk{position:relative;width:80%;height:14px;border-radius:999px;background:rgba(255,255,255,.8);overflow:hidden;margin-bottom:8px}
+.atk i{display:block;height:100%;background:linear-gradient(90deg,#ffd25e,#e4573d)}
+.atk span{position:absolute;left:8px;top:0;font-size:10px;font-weight:900;line-height:14px;color:#7a2a1a;z-index:1}
+#foe.hit{animation:fhit .4s}
+@keyframes fhit{20%{transform:translateX(14px);filter:brightness(2) drop-shadow(0 10px 10px #0005)}60%{transform:translateX(-6px)}}
+#foe.lunge{animation:lunge .45s}
+@keyframes lunge{40%{transform:translateX(-30%) scale(1.08)}}
+#me.swing{animation:swing .3s}
+@keyframes swing{50%{transform:translateX(18%) rotate(6deg)}}
+#me.hurt{animation:hurt .5s}
+@keyframes hurt{20%,60%{opacity:.3;transform:translateX(-10px)}40%,80%{opacity:1}}
+.dmg{position:absolute;left:50%;top:40%;transform:translateX(-50%);font:900 clamp(26px,5vw,44px)/1 var(--font);color:#fff;text-shadow:0 3px 0 #e4573d,0 0 12px #e4573d;animation:up 0.9s forwards;white-space:nowrap}
+.dmg.crit{color:#ffe259;text-shadow:0 3px 0 #b97900,0 0 16px #ff9f43}
+@keyframes up{to{transform:translate(-50%,-80px);opacity:0}}
+.res-img.beaten{filter:grayscale(.2) drop-shadow(0 6px 8px #0003);transform:rotate(-8deg)}
+
+</style>
+</head>
+<body>
+<div class="scr" id="title"></div>
+<div class="scr" id="play"></div>
+<div class="scr" id="result"></div>
+<script src="js/kana.js"></script>
+<script src="js/data.js"></script>
+<script src="js/arena.js"></script>
+<script>
+A.header("⚔️ タイピングクエスト");
+/* タイピングクエスト：言葉を打つと攻撃。6ステージ（5ひき＋大王） */
+// [名前, 画像, 背景, HP, 攻撃の間隔(秒), 言葉の長さ[最小,最大] または 'S'(短い文)]
+const MONS = [
+  ['ぷるりん', 'mon01', 'forest', 30, 8, [2, 3]],
+  ['パタコ', 'mon02', 'forest', 40, 7.5, [3, 4]],
+  ['キノボー', 'mon03', 'forest', 55, 7, [3, 5]],
+  ['ゴロイワ', 'mon04', 'forest', 70, 7, [4, 6]],
+  ['ボーボ', 'mon05', 'forest', 85, 6.5, [5, 8]],
+  ['キーボード大王', 'boss01', 'castle', 120, 12, 'S']
+];
+const MY_HP = 5;
+let G = null, raf = 0;
+
+function cleared() { return A.best('quest') || 0; } // クリアしたステージ数
+function goTitle() {
+  cancelAnimationFrame(raf);
+  const c = cleared();
+  const list = MONS.map((m, i) => `<button class="mon ${i < c ? 'win' : ''} ${i > c ? 'lock' : ''}" data-i="${i}" type="button" ${i > c ? 'disabled' : ''}>
+      <img src="img/new/${m[1]}.webp" alt=""><b>${i + 1}. ${i > c ? '？？？' : m[0]}</b>${i < c ? '<i>WIN</i>' : ''}</button>`).join('');
+  A.title({
+    bg: 'img/new/quest_bg_forest.webp',
+    title: 'タイピングクエスト', lead: '言葉を打つと、その長さの分だけダメージ！ モンスターの攻撃が来る前に打ちきろう。',
+    how: [`あなたのHPは ❤️×${MY_HP}。モンスターの下のゲージがたまると攻撃される`, '打ちきるとゲージが0にもどる。ミスなしなら「会心の一撃」でダメージ2倍', '最後は、短い文で戦う「キーボード大王」！'],
+    extra: `<div class="mons">${list}</div>`, noStart: true
+  });
+  document.querySelectorAll('.mon:not(.lock)').forEach(b => b.onclick = () => start(+b.dataset.i));
+  A.onKey(k => { if (k === 'Enter') start(Math.min(c, MONS.length - 1)); if (k === 'Escape') location.href = 'index.html'; });
+}
+function pool(m) { return m[5] === 'S' ? SHORT : A.wordsByLen(m[5][0], m[5][1]); }
+function start(si) {
+  const m = MONS[si];
+  const p = A.$('#play');
+  p.innerHTML = `<div class="pbg" style="background-image:url(img/new/quest_bg_${m[2]}.webp)"></div>
+    <div class="battle">
+      <div class="side me"><img id="me" src="${A.avatar('point')}" alt=""><div class="hp" id="myhp"></div></div>
+      <div class="side foe"><div class="fname">${m[0]}</div><div class="bar"><i id="ehp"></i></div><div class="atk"><span>こうげき</span><i id="atk"></i></div><img id="foe" src="img/new/${m[1]}.webp" alt=""></div>
+    </div>
+    <div class="panel" id="q"></div>`;
+  p.appendChild(A.quitBtn(goTitle));
+  A.show('play');
+  G = {si, m, hp: m[3], my: MY_HP, keys: 0, miss: 0, jt: null, deck: A.shuffle(pool(m)), wmiss: 0};
+  hearts(); A.$('#ehp').style.width = '100%';
+  nextW();
+  A.countdown(() => { G.atk0 = performance.now(); G.t0 = G.atk0; raf = requestAnimationFrame(loop); A.onKey(onKey); });
+}
+function hearts() { A.$('#myhp').textContent = '❤️'.repeat(G.my) + '🤍'.repeat(MY_HP - G.my); }
+function nextW() { if (!G.deck.length) G.deck = A.shuffle(pool(G.m)); const w = G.deck.pop(); G.jt = new JT(w[0], w[1]); G.wmiss = 0; draw(); }
+function draw() { A.$('#q').innerHTML = A.qHTML(G.jt, G.m[5] === 'S' ? 'long' : ''); }
+function loop(now) {
+  const f = (now - G.atk0) / 1000 / G.m[4];
+  A.$('#atk').style.width = Math.min(100, f * 100) + '%';
+  if (f >= 1) { G.atk0 = now; foeAttack(); if (G.my <= 0) return end(false); }
+  raf = requestAnimationFrame(loop);
+}
+function foeAttack() {
+  G.my--; hearts(); A.SND.boom();
+  const f = A.$('#foe'); f.classList.remove('lunge'); void f.offsetWidth; f.classList.add('lunge');
+  const me = A.$('#me'); me.classList.remove('hurt'); void me.offsetWidth; me.classList.add('hurt');
+  A.toast(`${G.m[0]}のこうげき！`);
+}
+function onKey(k) {
+  if (k === 'Escape') return goTitle();
+  const r = A.press(G.jt, k, G); if (!r) return;
+  if (r === 'miss') { G.wmiss++; return; }
+  G.atk0 = Math.min(performance.now(), G.atk0 + 350); // 打ち続けると、攻撃がおくれる
+  draw();
+  if (r === 'done') {
+    const crit = G.wmiss === 0, dmg = G.jt.K.length * (crit ? 2 : 1);
+    G.hp = Math.max(0, G.hp - dmg); A.$('#ehp').style.width = (G.hp / G.m[3] * 100) + '%';
+    const f = A.$('#foe'); f.classList.remove('hit'); void f.offsetWidth; f.classList.add('hit');
+    const me = A.$('#me'); me.classList.remove('swing'); void me.offsetWidth; me.classList.add('swing');
+    pop(crit ? `会心の一撃！ ${dmg}` : `${dmg}`, crit);
+    A.SND.ok();
+    G.atk0 = performance.now(); // 打ちきると、攻撃ゲージが0にもどる
+    if (G.hp <= 0) return end(true);
+    nextW();
+  }
+}
+function pop(t, crit) {
+  const d = document.createElement('div'); d.className = 'dmg' + (crit ? ' crit' : ''); d.textContent = t;
+  A.$('.foe').appendChild(d); setTimeout(() => d.remove(), 900);
+}
+function end(win) {
+  cancelAnimationFrame(raf); A.onKey(null);
+  const sec = (performance.now() - G.t0) / 1000, si = G.si;
+  const acc = Math.round(G.keys / Math.max(1, G.keys + G.miss) * 100);
+  let nb = false;
+  if (win) nb = A.setBest('quest', si + 1, (a, b) => a > b);
+  A.result({
+    img: win ? `img/new/${G.m[1]}.webp` : A.avatar('wave'),
+    title: win ? `${G.m[0]}をたおした！` : 'やられてしまった…',
+    big: win ? (si === MONS.length - 1 ? '👑 全ステージ制覇！' : `ステージ${si + 1} クリア`) : `${G.m[0]}のHP あと${G.hp}`,
+    sub: win ? `のこりHP ❤️×${G.my}` : '会心の一撃（ミスなし）でダメージ2倍をねらおう',
+    stats: [['正しく打った文字', G.keys], ['正確さ', acc + '%'], ['かかった時間', Math.round(sec) + '秒']],
+    keys: G.keys, nb, again: () => start(si), back: goTitle
+  });
+  if (win) A.$('.res-img').classList.add('beaten');
+  if (win && si + 1 < MONS.length) {
+    const b = document.createElement('button'); b.className = 'btn gold'; b.type = 'button'; b.textContent = `次のステージへ ▶`;
+    b.onclick = () => start(si + 1); A.$('.res-btns').before(b);
+  }
+}
+goTitle();
+
+</script>
+</body>
+</html>

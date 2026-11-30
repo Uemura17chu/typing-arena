@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>ライバルレース｜タイピングアリーナ</title>
+<link rel="stylesheet" href="css/arena.css">
+<style>
+.goal{position:absolute;right:4%;top:30%;height:45%;filter:drop-shadow(0 4px 4px #0004)}
+.kart{position:absolute;left:4%;width:10%;transform:translate(0,-50%);transition:left .15s linear;text-align:center}
+.kart img{width:100%;display:block;filter:drop-shadow(0 3px 3px #0005)}
+.kart small{position:absolute;left:0;top:-2px;background:#fff;border-radius:8px;padding:0 6px;font-weight:800;font-size:clamp(9px,1.3vw,13px)}
+.kart.me small{background:var(--red);color:#fff}
+.kart .drv{position:absolute;left:38%;top:-62%;width:36%;object-fit:contain;filter:none}
+.kart.me img:first-child{filter:drop-shadow(0 0 6px #fff)}
+
+</style>
+</head>
+<body>
+<div class="scr" id="title"></div>
+<div class="scr" id="play"></div>
+<div class="scr" id="result"></div>
+<script src="js/kana.js"></script>
+<script src="js/data.js"></script>
+<script src="js/arena.js"></script>
+<script>
+A.header("🏁 ライバルレース");
+/* ライバルレース：短い文を5つ打ってゴール。かめ・うさぎ・はやぶさと勝負 */
+const N = 5;
+// [名前, 画像, 1秒に進む打数]
+const RIVALS = [['かめ', 'turtle', 1.2], ['うさぎ', 'rabbit', 2.0], ['はやぶさ', 'falcon', 3.0]];
+let G = null, raf = 0;
+
+function goTitle() {
+  cancelAnimationFrame(raf);
+  const b = A.best('race');
+  A.title({
+    bg: 'img/game/game_race_bg.webp', chara: 'img/game/game_race_rabbit.webp',
+    title: 'ライバルレース', lead: '短い文を5つ打ってゴール！ 3びきのライバルに勝てるかな？',
+    how: ['かめ（1分に72打）・うさぎ（120打）・はやぶさ（180打）', '「、」は <b>,</b> キー、「。」は <b>.</b> キー', '1位をめざして、正確に速く！'],
+    best: b ? `ベスト：${b.rank}位（${b.sec}秒）` : '', start
+  });
+}
+function start() {
+  const sents = A.shuffle(SHORT).slice(0, N);
+  const total = sents.reduce((s, w) => s + rguide(toHira(w[1]), 0).length, 0);
+  const p = A.$('#play');
+  p.innerHTML = `<div class="pbg" style="background:linear-gradient(#bfe6ff,#e9f7d9)"></div>
+    <div class="hud"><span>⏱ <b id="time">0.0</b> 秒</span><span>📝 <b id="no">1</b> / ${N}</span></div>
+    <div class="stage" id="stage" style="background-image:url(img/game/game_race_bg.webp)">
+      <img class="goal" src="img/game/game_race_goal.webp" alt="">
+      ${RIVALS.map((r, i) => `<div class="kart" id="k${i}" style="top:${60 + i * 9}%;z-index:${i + 1}"><img src="img/game/game_race_${r[1]}.webp" alt=""><small>${r[0]}</small></div>`).join('')}
+      <div class="kart me" id="kme" style="top:${60 + 3 * 9}%;z-index:5"><img src="img/game/game_race_car.webp" alt=""><img class="drv" src="${A.avatar('jump')}" alt=""><small>あなた</small></div>
+    </div>
+    <div class="panel" id="q"></div>`;
+  p.appendChild(A.quitBtn(goTitle));
+  A.show('play');
+  G = {keys: 0, miss: 0, sents, i: 0, total, done: 0, jt: null, fin: [], rpos: [0, 0, 0]};
+  nextS(); place();
+  A.countdown(() => { G.t0 = performance.now(); raf = requestAnimationFrame(loop); A.onKey(onKey); });
+}
+function nextS() { const w = G.sents[G.i]; G.jt = new JT(w[0], w[1]); A.$('#no').textContent = G.i + 1; draw(); }
+function draw() { A.$('#q').innerHTML = A.qHTML(G.jt); }
+function place() {
+  const x = f => 4 + f * 80;
+  RIVALS.forEach((r, i) => A.$('#k' + i).style.left = x(Math.min(1, G.rpos[i])) + '%');
+  A.$('#kme').style.left = x(Math.min(1, G.done / G.total)) + '%';
+}
+function loop(now) {
+  const sec = (now - G.t0) / 1000;
+  A.$('#time').textContent = sec.toFixed(1);
+  RIVALS.forEach((r, i) => {
+    G.rpos[i] = r[2] * sec / G.total;
+    if (G.rpos[i] >= 1 && !G.fin.includes(i)) { G.fin.push(i); A.toast(`${r[0]}がゴール！`); }
+  });
+  place();
+  raf = requestAnimationFrame(loop);
+}
+function onKey(k) {
+  if (k === 'Escape') return goTitle();
+  const r = A.press(G.jt, k, G); if (!r || r === 'miss') return;
+  G.done++; draw(); place();
+  if (r === 'done') { A.SND.ok(); G.i++; if (G.i >= N) return end(); nextS(); }
+}
+function end() {
+  cancelAnimationFrame(raf); A.onKey(null);
+  const sec = (performance.now() - G.t0) / 1000, rank = G.fin.length + 1;
+  const acc = Math.round(G.keys / Math.max(1, G.keys + G.miss) * 100), kpm = Math.round(G.keys / sec * 60);
+  const nb = A.setBest('race', {rank, sec: Math.round(sec * 10) / 10}, (a, b) => a.rank < b.rank || (a.rank === b.rank && a.sec < b.sec));
+  const beat = RIVALS.filter((r, i) => !G.fin.includes(i)).map(r => r[0]);
+  A.result({
+    img: rank === 1 ? 'img/game/game_race_goal.webp' : '', emoji: rank === 1 ? '' : '🏁', title: `${rank}位でゴール！`, big: `${sec.toFixed(1)} 秒`,
+    sub: beat.length ? `${beat.join('・')}に勝った！` : 'つぎは、かめに勝とう！',
+    stats: [['1分あたりの打数', kpm], ['正確さ', acc + '%'], ['ミス', G.miss]],
+    keys: G.keys, nb, again: start, back: goTitle
+  });
+}
+goTitle();
+
+</script>
+</body>
+</html>

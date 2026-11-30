@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>隕石ディフェンス｜タイピングアリーナ</title>
+<link rel="stylesheet" href="css/arena.css">
+<style>
+.house{position:absolute;bottom:2%;width:17%;transform:translateX(-50%);filter:drop-shadow(0 4px 4px #0005);transition:transform .2s}
+.house.hit{animation:shake .4s}
+.rock{position:absolute;top:-8%;width:15%;transform:translate(-50%,-50%);text-align:center}
+.rock img{width:100%;display:block;transform:rotate(-20deg)}
+.rock span{position:absolute;left:50%;top:58%;transform:translate(-50%,-50%);background:rgba(255,255,255,.95);border-radius:10px;padding:2px 8px;font-weight:900;font-size:clamp(11px,1.9vw,20px);white-space:nowrap;box-shadow:0 2px 6px #0004}
+.rock.tg span{background:#fff;outline:3px solid var(--red);color:var(--red)}
+.rock.boom{width:20%}
+.rock.boom img{transform:none;animation:pop .35s}
+.rock.shake{animation:mshake .25s}
+@keyframes mshake{25%{margin-left:-6px}75%{margin-left:6px}}
+
+</style>
+</head>
+<body>
+<div class="scr" id="title"></div>
+<div class="scr" id="play"></div>
+<div class="scr" id="result"></div>
+<script src="js/kana.js"></script>
+<script src="js/data.js"></script>
+<script src="js/arena.js"></script>
+<script>
+A.header("☄️ 隕石ディフェンス");
+/* 隕石ディフェンス：落ちてくる隕石の言葉を打って、3けんの家を守る（60秒） */
+const TIME = 60;
+const POOL = A.wordsByLen(2, 6);
+const HOUSES = [['img/game/game_meteor_house1.webp', 20], ['img/game/game_meteor_house2.webp', 50], ['img/game/game_meteor_house3.webp', 80]];
+let G = null, raf = 0;
+
+function goTitle() {
+  cancelAnimationFrame(raf);
+  const b = A.best('meteor');
+  A.title({
+    bg: 'img/game/game_meteor_bg.webp', chara: 'img/game/game_meteor_rock.webp',
+    title: '隕石ディフェンス', lead: '町に隕石がふってくる！ 言葉を打ってこわそう。',
+    how: ['いちばん下の隕石（赤いわく）をねらう', '家に当たるとこわれてしまう。3けん全部こわれたら終わり', '60秒守りきれば大成功！ だんだん速くなるよ'],
+    best: b ? `ベスト：${b}こ こわした` : '', start
+  });
+}
+function start() {
+  const p = A.$('#play');
+  p.innerHTML = `<div class="pbg" style="background:linear-gradient(#3d2a6b,#f0a36b)"></div>
+    <div class="hud"><span>⏱ <b id="time">${TIME}</b></span><span>💥 <b id="score">0</b> こ</span><span>🏠 <b id="life">3</b></span></div>
+    <div class="timebar"><i id="tb" style="width:100%"></i></div>
+    <div class="stage" id="stage" style="background-image:url(img/game/game_meteor_bg.webp)">
+      ${HOUSES.map((h, i) => `<img class="house" id="h${i}" src="${h[0]}" style="left:${h[1]}%" alt="">`).join('')}
+    </div>
+    <div class="panel" id="q"></div>`;
+  p.appendChild(A.quitBtn(goTitle));
+  A.show('play');
+  G = {keys: 0, miss: 0, score: 0, life: 3, alive: [1, 1, 1], rocks: [], deck: A.shuffle(POOL), last: 0, spawnAt: 0, target: null};
+  A.$('#q').innerHTML = '<div class="q"><div class="q-text">準備…</div></div>';
+  A.countdown(() => { G.t0 = performance.now(); G.last = G.t0; spawn(); raf = requestAnimationFrame(loop); A.onKey(onKey); });
+}
+function spawn() {
+  if (!G.deck.length) G.deck = A.shuffle(POOL);
+  const w = G.deck.pop(), alive = G.alive.map((a, i) => a ? i : -1).filter(i => i >= 0);
+  const hi = A.pick(alive), x = HOUSES[hi][1] + (Math.random() * 16 - 8);
+  const el = document.createElement('div'); el.className = 'rock';
+  el.innerHTML = `<img src="img/game/game_meteor_rock.webp" alt=""><span>${escH(w[0])}</span>`;
+  el.style.left = x + '%'; A.$('#stage').appendChild(el);
+  G.rocks.push({el, y: -8, x, hi, jt: new JT(w[0], w[1])});
+  pickTarget();
+}
+function pickTarget() {
+  if (G.target && G.rocks.includes(G.target) && G.target.jt.p + G.target.jt.b.length > 0) return draw();
+  G.target = G.rocks.slice().sort((a, b) => b.y - a.y)[0] || null;
+  G.rocks.forEach(r => r.el.classList.toggle('tg', r === G.target)); draw();
+}
+function draw() { A.$('#q').innerHTML = G.target ? A.qHTML(G.target.jt) : '<div class="q"><div class="q-text" style="color:#9aa6b4">…</div></div>'; }
+function loop(now) {
+  const dt = Math.min(50, now - G.last); G.last = now;
+  const el = (now - G.t0) / 1000, left = Math.max(0, TIME - el);
+  A.$('#time').textContent = Math.ceil(left); A.$('#tb').style.width = (left / TIME * 100) + '%';
+  const speed = 4.2 + el * .09;                // 1秒に何%落ちるか
+  const gap = Math.max(1700, 3600 - el * 35);   // 次の隕石までの間（ミリ秒）
+  if (now - G.spawnAt > gap || !G.rocks.length) { G.spawnAt = now; spawn(); }
+  for (const r of G.rocks.slice()) {
+    r.y += speed * dt / 1000 * (r === G.target ? .85 : 1);
+    r.el.style.top = r.y + '%';
+    if (r.y >= 74) crash(r);
+  }
+  if (left <= 0 || G.life <= 0) return end(left <= 0);
+  raf = requestAnimationFrame(loop);
+}
+function onKey(k) {
+  if (k === 'Escape') return goTitle();
+  if (!G.target) return;
+  const r = A.press(G.target.jt, k, G); if (!r) return;
+  if (r === 'miss') { G.target.el.classList.remove('shake'); void G.target.el.offsetWidth; G.target.el.classList.add('shake'); return; }
+  draw();
+  if (r === 'done') { const t = G.target; G.target = null; blast(t, true); G.score++; A.$('#score').textContent = G.score; A.SND.ok(); pickTarget(); }
+}
+function blast(r) {
+  G.rocks = G.rocks.filter(x => x !== r);
+  r.el.innerHTML = '<img src="img/game/game_meteor_boom.webp" alt="">'; r.el.classList.add('boom');
+  setTimeout(() => r.el.remove(), 450);
+}
+function crash(r) {
+  if (r === G.target) G.target = null;
+  blast(r); A.SND.boom();
+  if (G.alive[r.hi]) { G.alive[r.hi] = 0; G.life--; A.$('#life').textContent = G.life; const h = A.$('#h' + r.hi); h.src = 'img/game/game_meteor_house_broken.webp'; h.classList.add('hit'); A.toast('家に当たった！'); }
+  pickTarget();
+}
+function end(saved) {
+  cancelAnimationFrame(raf); A.onKey(null);
+  const acc = Math.round(G.keys / Math.max(1, G.keys + G.miss) * 100);
+  const nb = A.setBest('meteor', G.score, (a, b) => a > b);
+  A.result({
+    img: saved ? 'img/game/game_meteor_house1.webp' : 'img/game/game_meteor_house_broken.webp',
+    title: saved ? (G.life === 3 ? '町を完全に守った！' : '町を守りきった！') : '町がやられた…',
+    big: `${G.score} こ こわした`, sub: saved ? `のこった家：${G.life}けん` : 'つぎは下の隕石から急いでねらおう',
+    stats: [['正しく打った文字', G.keys], ['正確さ', acc + '%'], ['のこった家', G.life + 'けん']],
+    keys: G.keys, nb: nb && G.score > 0, again: start, back: goTitle
+  });
+}
+goTitle();
+
+</script>
+</body>
+</html>

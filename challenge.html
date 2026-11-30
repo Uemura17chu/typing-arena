@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>30字チャレンジ｜タイピングアリーナ</title>
+<link rel="stylesheet" href="css/arena.css">
+<style>
+.scroll{max-width:900px;margin:4vh auto 0;background:rgba(255,253,246,.96);border-radius:12px;padding:22px 26px;box-shadow:var(--sh);border-top:10px solid #3c7a4f;border-bottom:10px solid #3c7a4f}
+.scroll .q-text{font-family:"Hiragino Mincho ProN","Yu Mincho","BIZ UDPMincho",serif}
+.kbwrap{text-align:center}
+.kbt{display:block;text-align:center;margin:10px auto;font-weight:800;background:rgba(255,255,255,.9);width:max-content;padding:6px 14px;border-radius:999px}
+
+</style>
+</head>
+<body>
+<div class="scr" id="title"></div>
+<div class="scr" id="play"></div>
+<div class="scr" id="result"></div>
+<script src="js/kana.js"></script>
+<script src="js/data.js"></script>
+<script src="js/arena.js"></script>
+<script>
+A.header("📜 30字チャレンジ");
+/* 30字チャレンジ：長めの文を3つ打ちきるタイムアタック。1分あたりの打数で段位 */
+const N = 3;
+// [1分あたりの打数, 段位, カード画像]
+const RANKS = [[0, '見習い', ''], [60, 'ブロンズ', 'card_bronze'], [100, 'シルバー', 'card_silver'], [150, 'ゴールド', 'card_gold'], [200, 'プラチナ', 'card_platinum']];
+let G = null, raf = 0;
+const rankOf = kpm => { let r = RANKS[0]; RANKS.forEach(x => { if (kpm >= x[0]) r = x; }); return r; };
+
+function goTitle() {
+  cancelAnimationFrame(raf);
+  const b = A.best('challenge');
+  A.title({
+    bg: 'img/new/challenge_bg.webp', chara: b && rankOf(b.kpm)[2] ? `img/ui/${rankOf(b.kpm)[2]}.webp` : 'img/ui/ui_trophy.webp',
+    title: '30字チャレンジ', lead: '30字ほどの文を3つ。最後まで打ちきるタイムアタック！',
+    how: ['1分あたりの打数で段位が決まる：ブロンズ60・シルバー100・ゴールド150・プラチナ200', '「、」は <b>,</b> キー、「。」は <b>.</b> キー', 'まちがえたキーは進まないので、落ち着いて'],
+    best: b ? `ベスト：1分あたり ${b.kpm}打（${rankOf(b.kpm)[1]}）` : '', start
+  });
+}
+function start() {
+  const p = A.$('#play');
+  p.innerHTML = `<div class="pbg" style="background-image:url(img/new/challenge_bg.webp)"></div>
+    <div class="hud"><span>⏱ <b id="time">0.0</b> 秒</span><span>📜 <b id="no">1</b> / ${N}</span><span>⚡ <b id="kpm">0</b> 打/分</span></div>
+    <div class="scroll"><div id="q"></div><div class="kbwrap" id="kbw">${A.kbHTML()}</div></div>
+    <label class="kbt"><input type="checkbox" id="kbon"> キーボードガイドを出す</label>`;
+  p.appendChild(A.quitBtn(goTitle));
+  A.show('play');
+  const kbon = A.$('#kbon'); kbon.checked = !!A.best('challengeKb'); A.$('#kbw').style.display = kbon.checked ? '' : 'none';
+  kbon.onchange = () => { A.setBest('challengeKb', kbon.checked ? 1 : 0, () => true); A.$('#kbw').style.display = kbon.checked ? '' : 'none'; };
+  G = {sents: A.shuffle(LONG).slice(0, N), i: 0, keys: 0, miss: 0, jt: null};
+  nextS();
+  A.countdown(() => { G.t0 = performance.now(); raf = requestAnimationFrame(loop); A.onKey(onKey); });
+}
+function nextS() { const w = G.sents[G.i]; G.jt = new JT(w[0], w[1]); A.$('#no').textContent = G.i + 1; draw(); }
+function draw() { A.$('#q').innerHTML = A.qHTML(G.jt, 'long'); A.kbMark(A.$('#kbw'), G.jt.next()); }
+function loop(now) {
+  const sec = (now - G.t0) / 1000; A.$('#time').textContent = sec.toFixed(1);
+  if (sec > 1) A.$('#kpm').textContent = Math.round(G.keys / sec * 60);
+  raf = requestAnimationFrame(loop);
+}
+function onKey(k) {
+  if (k === 'Escape') return goTitle();
+  const r = A.press(G.jt, k, G); if (!r) return;
+  if (r === 'miss') { const q = A.$('#q'); q.classList.remove('shake'); void q.offsetWidth; q.classList.add('shake'); return; }
+  draw();
+  if (r === 'done') { A.SND.ok(); G.i++; if (G.i >= N) return end(); nextS(); }
+}
+function end() {
+  cancelAnimationFrame(raf); A.onKey(null);
+  const sec = (performance.now() - G.t0) / 1000, kpm = Math.round(G.keys / sec * 60);
+  const acc = Math.round(G.keys / Math.max(1, G.keys + G.miss) * 100), rk = rankOf(kpm);
+  const nb = A.setBest('challenge', {kpm, sec: Math.round(sec)}, (a, b) => a.kpm > b.kpm);
+  const nx = RANKS[RANKS.indexOf(rk) + 1];
+  A.result({
+    img: rk[2] ? `img/ui/${rk[2]}.webp` : 'img/ui/ui_star.webp', title: `段位：${rk[1]}`, big: `${kpm} 打/分`,
+    sub: nx ? `あと ${nx[0] - kpm} 打/分で「${nx[1]}」！` : '最高段位プラチナ！ すばらしい！',
+    stats: [['かかった時間', sec.toFixed(1) + '秒'], ['正確さ', acc + '%'], ['ミス', G.miss]],
+    keys: G.keys, nb, again: start, back: goTitle
+  });
+}
+goTitle();
+
+</script>
+</body>
+</html>

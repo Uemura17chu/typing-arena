@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>あいうえお道場｜タイピングアリーナ</title>
+<link rel="stylesheet" href="css/arena.css">
+<style>
+.lessons{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:10px 0 0;max-height:46vh;overflow:auto;padding:2px}
+.lesson{background:#fff;border:2px solid #dbe6f2;border-radius:14px;padding:8px 4px;display:flex;flex-direction:column;align-items:center;gap:2px;box-shadow:0 3px 0 #dbe6f2}
+.lesson small{color:var(--sub);font-size:12px}.lesson b{font-size:15px}.lesson span{color:#f0a919;font-size:14px;letter-spacing:1px}
+.lesson.done{border-color:#ffd25e;background:#fffaf0}
+.lesson:active{transform:translateY(2px)}
+.dojo{display:flex;gap:14px;align-items:flex-end;justify-content:center;max-width:1100px;margin:0 auto}
+.sensei{width:220px;flex:none;text-align:center}
+.sensei img{height:300px;filter:drop-shadow(0 8px 10px #0003)}
+.bubble{position:relative;background:#fff;border-radius:18px;padding:10px 14px;font-weight:800;box-shadow:var(--sh);margin-bottom:8px;min-height:44px}
+.bubble::after{content:"";position:absolute;left:50%;bottom:-10px;margin-left:-10px;border:10px solid transparent;border-top-color:#fff;border-bottom:0}
+.dpanel{flex:1;max-width:760px}
+.prog{display:flex;justify-content:space-between;font-weight:800;color:var(--sub);margin-bottom:6px}
+.q.one .q-text{font-size:clamp(60px,12vw,110px);line-height:1.1}
+@media (max-width:820px){.dojo{flex-direction:column;align-items:center}.sensei{width:auto;display:flex;align-items:center;gap:10px}.sensei img{height:130px;order:-1}}
+
+</style>
+</head>
+<body>
+<div class="scr" id="title"></div>
+<div class="scr" id="play"></div>
+<div class="scr" id="result"></div>
+<script src="js/kana.js"></script>
+<script src="js/data.js"></script>
+<script src="js/arena.js"></script>
+<script>
+A.header("🥋 あいうえお道場");
+/* あいうえお道場：1文字 → 言葉。キーボードガイドつき、時間制限なし */
+const PRAISE = ['いいぞ！', 'その調子！', 'きれいな指づかいだ！', 'ナイス！', 'よし、次！', 'すばらしい！'];
+let G = null;
+
+function goTitle() {
+  const st = n => { const b = A.best('dojo' + n); return b ? '★'.repeat(b) + '☆'.repeat(3 - b) : '☆☆☆'; };
+  const list = DOJO.map((l, i) => `<button class="lesson ${A.best('dojo' + i) ? 'done' : ''}" data-i="${i}" type="button"><small>その${i + 1}</small><b>${l.name}</b><span>${st(i)}</span></button>`).join('');
+  A.title({
+    bg: 'img/new/dojo_bg.webp', chara: 'img/new/sensei_normal.webp',
+    title: 'あいうえお道場', lead: '師匠といっしょに、ローマ字入力の基本を身につけよう。',
+    how: ['左手の人さし指を <b>F</b>、右手の人さし指を <b>J</b>（でっぱりがあるキー）にのせる', '赤く光るキーを、キーボードを見ないで打とう', 'まちがえても大丈夫。ゆっくり正確に！'],
+    extra: `<div class="lessons">${list}</div>`, noStart: true
+  });
+  document.querySelectorAll('.lesson').forEach(b => b.onclick = () => start(+b.dataset.i));
+  const next = DOJO.findIndex((l, i) => !A.best('dojo' + i));
+  A.onKey(k => { if (k === 'Enter') start(next < 0 ? 0 : next); if (k === 'Escape') location.href = 'index.html'; });
+}
+
+function start(li) {
+  const L = DOJO[li];
+  let items = [];
+  if (L.kana) { const ks = [...L.kana]; for (let i = 0; i < 10; i++) items.push([ks[i % ks.length], ks[i % ks.length]]); items = A.shuffle(items); }
+  items = items.concat(A.shuffle(L.words));
+  if (!L.kana) items = items.concat(A.shuffle(L.words));
+  G = {li, items, i: 0, keys: 0, miss: 0, t0: performance.now(), jt: null};
+  const p = A.$('#play');
+  p.innerHTML = `<div class="pbg" style="background-image:url(img/new/dojo_bg.webp)"></div>
+    <div class="dojo">
+      <div class="sensei"><div class="bubble" id="bub">${L.name}の稽古、はじめ！</div><img id="sen" src="img/new/sensei_normal.webp" alt=""></div>
+      <div class="panel dpanel">
+        <div class="prog"><span id="prog"></span><span>ミス <b id="miss">0</b></span></div>
+        <div id="q"></div>
+        <div style="text-align:center">${A.kbHTML()}</div>
+      </div>
+    </div>`;
+  p.appendChild(A.quitBtn(goTitle));
+  A.show('play'); next();
+  A.onKey(k => {
+    if (k === 'Escape') return goTitle();
+    const r = A.press(G.jt, k, G);
+    if (!r) return;
+    if (r === 'miss') { A.$('#miss').textContent = G.miss; A.$('#q').classList.remove('shake'); void A.$('#q').offsetWidth; A.$('#q').classList.add('shake'); say('あわてずに。赤いキーだよ'); return; }
+    draw();
+    if (r === 'done') { A.SND.ok(); G.i++; if (G.i % 3 === 0) say(A.pick(PRAISE), true); setTimeout(next, 180); }
+  });
+}
+function say(t, happy) {
+  A.$('#bub').textContent = t;
+  A.$('#sen').src = happy ? 'img/new/sensei_happy.webp' : 'img/new/sensei_normal.webp';
+  clearTimeout(say._t); if (happy) say._t = setTimeout(() => { const s = A.$('#sen'); if (s) s.src = 'img/new/sensei_normal.webp'; }, 900);
+}
+function next() {
+  if (G.i >= G.items.length) return finish();
+  const [t, r] = G.items[G.i]; G.jt = new JT(t, r);
+  A.$('#prog').textContent = `${G.i + 1} / ${G.items.length}`;
+  draw();
+}
+function draw() { A.$('#q').innerHTML = A.qHTML(G.jt, G.jt.text.length === 1 ? 'one' : ''); A.kbMark(A.$('#play'), G.jt.next()); }
+function finish() {
+  const sec = (performance.now() - G.t0) / 1000, acc = Math.round(G.keys / Math.max(1, G.keys + G.miss) * 100);
+  const stars = G.miss <= 2 ? 3 : G.miss <= 6 ? 2 : 1;
+  const nb = A.setBest('dojo' + G.li, stars, (a, b) => a > b);
+  const li = G.li;
+  A.result({
+    img: 'img/new/sensei_happy.webp', title: DOJO[li].name + ' 合格！', big: '★'.repeat(stars) + '☆'.repeat(3 - stars),
+    sub: stars === 3 ? '見事！ 師匠も大よろこびだ。' : stars === 2 ? 'いい稽古だった。ミス2回以内で★3つ！' : 'よくがんばった。もう一度で★をふやそう！',
+    stats: [['正確さ', acc + '%'], ['ミス', G.miss + '回'], ['かかった時間', Math.round(sec) + '秒']],
+    keys: G.keys, nb: nb && stars === 3,
+    again: () => start(li), back: goTitle
+  });
+  if (li + 1 < DOJO.length) {
+    const b = document.createElement('button'); b.className = 'btn gold'; b.type = 'button'; b.textContent = `次の稽古へ：${DOJO[li + 1].name} ▶`;
+    b.onclick = () => start(li + 1); A.$('.res-btns').before(b);
+  }
+}
+goTitle();
+
+</script>
+</body>
+</html>

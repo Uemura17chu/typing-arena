@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>タイピング花火大会｜タイピングアリーナ</title>
+<link rel="stylesheet" href="css/arena.css">
+<style>
+#sky{position:fixed;inset:0;width:100vw;height:100vh;z-index:0;pointer-events:none}
+#play .hud,#play .timebar,#play .panel{position:relative;z-index:1}
+.spacer{height:calc(100vh - 360px);min-height:120px}
+#play .panel{background:rgba(255,255,255,.9)}
+
+</style>
+</head>
+<body>
+<div class="scr" id="title"></div>
+<div class="scr" id="play"></div>
+<div class="scr" id="result"></div>
+<script src="js/kana.js"></script>
+<script src="js/data.js"></script>
+<script src="js/arena.js"></script>
+<script>
+A.header("🎆 タイピング花火大会");
+/* タイピング花火大会：言葉を打ちきるたびに花火があがる（60秒） */
+const TIME = 60;
+const POOL = A.wordsByLen(3, 8);
+let G = null, timer = null, cv, cx, parts = [], raf = 0;
+
+function goTitle() {
+  clearInterval(timer); cancelAnimationFrame(raf);
+  const b = A.best('hanabi');
+  A.title({
+    bg: 'img/game/game_hanabi_bg2.webp',
+    title: 'タイピング花火大会', lead: '言葉を1つ打ちきるたびに、夜空に花火がドーン！',
+    how: ['長い言葉ほど、大きな花火になる', '10発ごとに「スターマイン」の連発！', '制限時間は60秒'],
+    best: b ? `ベスト：${b}発` : '', start
+  });
+}
+function start() {
+  const p = A.$('#play');
+  p.innerHTML = `<div class="pbg" style="background-image:url(img/game/game_hanabi_bg.webp)"></div><canvas id="sky"></canvas>
+    <div class="hud"><span>⏱ <b id="time">${TIME}</b></span><span>🎆 <b id="score">0</b> 発</span></div>
+    <div class="timebar"><i id="tb" style="width:100%"></i></div>
+    <div class="spacer"></div>
+    <div class="panel" id="q"></div>`;
+  p.appendChild(A.quitBtn(goTitle));
+  A.show('play');
+  cv = A.$('#sky'); cx = cv.getContext('2d'); size(); parts = [];
+  G = {keys: 0, miss: 0, score: 0, jt: null, deck: A.shuffle(POOL)};
+  next(); loop();
+  A.countdown(() => { G.t0 = Date.now(); timer = setInterval(tick, 100); A.onKey(onKey); });
+}
+function size() { if (!cv) return; cv.width = innerWidth * devicePixelRatio; cv.height = innerHeight * devicePixelRatio; }
+addEventListener('resize', size);
+function tick() {
+  const left = Math.max(0, TIME - (Date.now() - G.t0) / 1000);
+  A.$('#time').textContent = Math.ceil(left); A.$('#tb').style.width = (left / TIME * 100) + '%';
+  if (left <= 0) end();
+}
+function next() { if (!G.deck.length) G.deck = A.shuffle(POOL); const w = G.deck.pop(); G.jt = new JT(w[0], w[1]); draw(); }
+function draw() { A.$('#q').innerHTML = A.qHTML(G.jt); }
+function onKey(k) {
+  if (k === 'Escape') return goTitle();
+  const r = A.press(G.jt, k, G); if (!r || r === 'miss') return;
+  draw();
+  if (r === 'done') {
+    G.score++; A.$('#score').textContent = G.score;
+    fire(G.jt.K.length);
+    if (G.score % 10 === 0) { A.toast('🎇 スターマイン！'); for (let i = 0; i < 8; i++) setTimeout(() => fire(6 + Math.random() * 4), i * 160); }
+    next();
+  }
+}
+const COLORS = ['#ff4f6d', '#ffd25e', '#5ee6ff', '#9b7bff', '#5fff9e', '#ff9f43', '#ffffff', '#ff7bd5'];
+function fire(n) {
+  const W = cv.width, H = cv.height, x = W * (.15 + Math.random() * .7), y = H * (.12 + Math.random() * .3);
+  const c1 = A.pick(COLORS), c2 = A.pick(COLORS), cnt = 40 + n * 12, sp = (2 + n * .45) * devicePixelRatio;
+  // 打ち上げの光
+  parts.push({x, y: H * .62, vx: 0, vy: -(H * .62 - y) / 22, life: 22, c: '#fff6c8', r: 3 * devicePixelRatio, trail: 1, burst: {x, y, c1, c2, cnt, sp}});
+  A.beep(300 + Math.random() * 200, .25, 'sine', .03);
+}
+function burst(b) {
+  for (let i = 0; i < b.cnt; i++) {
+    const a = Math.PI * 2 * i / b.cnt, s = b.sp * (.6 + Math.random() * .5);
+    parts.push({x: b.x, y: b.y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, life: 55 + Math.random() * 25, c: i % 2 ? b.c1 : b.c2, r: 2.2 * devicePixelRatio});
+  }
+  A.SND.boom();
+}
+function loop() {
+  cx.globalCompositeOperation = 'destination-out'; cx.fillStyle = 'rgba(0,0,0,.22)'; cx.fillRect(0, 0, cv.width, cv.height);
+  cx.globalCompositeOperation = 'lighter';
+  for (const p of parts) {
+    p.x += p.vx; p.y += p.vy; if (!p.trail) { p.vy += .045 * devicePixelRatio; p.vx *= .985; p.vy *= .985; }
+    p.life--; cx.globalAlpha = Math.min(1, p.life / 30); cx.fillStyle = p.c; cx.beginPath(); cx.arc(p.x, p.y, p.r, 0, 6.28); cx.fill();
+    if (p.life <= 0 && p.burst) burst(p.burst);
+  }
+  parts = parts.filter(p => p.life > 0); cx.globalAlpha = 1;
+  raf = requestAnimationFrame(loop);
+}
+function end() {
+  clearInterval(timer); A.onKey(null);
+  const acc = Math.round(G.keys / Math.max(1, G.keys + G.miss) * 100);
+  const nb = A.setBest('hanabi', G.score, (a, b) => a > b);
+  setTimeout(() => cancelAnimationFrame(raf), 1500);
+  A.result({
+    emoji: '🎆', title: '花火大会、終了！', big: `${G.score} 発`,
+    sub: G.score >= 25 ? '夜空がまぶしいほどの大会だった！' : G.score >= 15 ? 'みんな見とれていたよ！' : 'つぎはもっと打ち上げよう！',
+    stats: [['正しく打った文字', G.keys], ['正確さ', acc + '%']],
+    keys: G.keys, nb: nb && G.score > 0, again: start, back: goTitle
+  });
+}
+goTitle();
+
+</script>
+</body>
+</html>

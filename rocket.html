@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>ロケット発射！｜タイピングアリーナ</title>
+<link rel="stylesheet" href="css/arena.css">
+<style>
+.pbg{transition:background-image .8s}
+.sky{position:relative;height:calc(100vh - 380px);min-height:160px;display:flex;flex-direction:column;align-items:center;justify-content:flex-end}
+#ship{height:min(36vh,240px);filter:drop-shadow(0 8px 10px #0006);position:relative;z-index:1}
+#ship.go{animation:rumble .12s infinite alternate}
+@keyframes rumble{from{transform:translate(-1px,0)}to{transform:translate(1px,-2px)}}
+#flame{width:44px;height:40px;margin-top:-14px;border-radius:50% 50% 50% 50%/30% 30% 70% 70%;background:radial-gradient(#fff 10%,#ffe259 35%,#ff7b2e 70%,transparent 72%);filter:blur(1px);transform-origin:50% 0}
+#flame.boost{animation:boost .2s}
+@keyframes boost{50%{transform:scaleY(2.2) scaleX(1.2)}}
+
+</style>
+</head>
+<body>
+<div class="scr" id="title"></div>
+<div class="scr" id="play"></div>
+<div class="scr" id="result"></div>
+<script src="js/kana.js"></script>
+<script src="js/data.js"></script>
+<script src="js/arena.js"></script>
+<script>
+A.header("🚀 ロケット発射！");
+/* ロケット発射！：打った文字数だけロケットが上がる（60秒） */
+const TIME = 60;
+const SPACE = [['宇宙','うちゅう'],['ロケット','ロケット'],['月','つき'],['星','ほし'],['太陽','たいよう'],['地球','ちきゅう'],['銀河','ぎんが'],
+  ['流れ星','ながれぼし'],['星座','せいざ'],['発射','はっしゃ'],['重力','じゅうりょく'],['宇宙飛行士','うちゅうひこうし'],['人工衛星','じんこうえいせい'],
+  ['天の川','あまのがわ'],['望遠鏡','ぼうえんきょう'],['北極星','ほっきょくせい'],['流星群','りゅうせいぐん'],['月面着陸','げつめんちゃくりく'],
+  ['無重力','むじゅうりょく'],['酸素','さんそ'],['燃料','ねんりょう'],['カウントダウン','カウントダウン'],['宇宙ステーション','うちゅうステーション'],
+  ['火星','かせい'],['木星','もくせい'],['土星','どせい'],['金星','きんせい'],['水星','すいせい'],['惑星','わくせい'],['ブラックホール','ブラックホール'],
+  ['三日月','みかづき'],['満月','まんげつ'],['探査機','たんさき'],['大気圏','たいきけん']];
+const POOL = SPACE.concat(A.wordsByLen(3, 7));
+/* [必要な打数, 名前, きょり(km), 背景番号, 説明] */
+const MILES = [
+  [0, '発射台', 0, 1, ''],
+  [12, '雲の上', 2, 2, '高度 約2km'],
+  [28, '旅客機と同じ高さ', 10, 2, '高度 約10km'],
+  [50, '宇宙の入り口', 100, 3, '高度100km（カーマン・ライン）'],
+  [75, '国際宇宙ステーション', 400, 3, '高度 約400km'],
+  [105, '静止衛星の高さ', 36000, 3, '高度 約3万6000km'],
+  [140, '月', 384000, 4, '地球から 約38万km'],
+  [185, '火星', 56000000, 5, '地球に近いときで 約5600万km'],
+  [240, '土星', 1200000000, 6, '地球に近いときで 約12億km']
+];
+let G = null, timer = null;
+function kmAt(k) {
+  for (let i = 0; i < MILES.length - 1; i++) {
+    const [a, , ka] = MILES[i], [b, , kb] = MILES[i + 1];
+    if (k < b) { const t = (k - a) / (b - a); return i === 0 ? kb * t : ka * Math.pow(kb / ka, t); }
+  }
+  const [a, , ka] = MILES[MILES.length - 1]; return ka * Math.pow(1.02, k - a);
+}
+function fmt(km) {
+  if (km < 1) return Math.round(km * 1000) + ' m';
+  if (km < 10000) return (km < 10 ? km.toFixed(1) : Math.round(km).toLocaleString()) + ' km';
+  if (km < 1e8) return (km / 1e4).toFixed(km < 1e5 ? 1 : 0) + '万 km';
+  return (km / 1e8).toFixed(1) + '億 km';
+}
+function goTitle() {
+  clearInterval(timer);
+  const b = A.best('rocket');
+  A.title({
+    bg: 'img/game/game_rocket_bg1.webp', chara: 'img/game/game_rocket_ship.webp',
+    title: 'ロケット発射！', lead: '正しく打った1文字が、ロケットの燃料になる。どこまで行ける？',
+    how: ['雲の上 → 宇宙 → 月 → 火星 → 土星をめざそう', 'まちがえると、少しスピードが落ちる', '制限時間は60秒'],
+    best: b ? `ベスト：${MILES[b.m][1]}まで（${b.k}打）` : '', start
+  });
+}
+function start() {
+  const p = A.$('#play');
+  p.innerHTML = `<div class="pbg" id="bg" style="background-image:url(img/game/game_rocket_bg1.webp)"></div>
+    <div class="hud"><span>⏱ <b id="time">${TIME}</b></span><span>📏 <b id="km">0 m</b></span><span id="mile">🚀 発射台</span></div>
+    <div class="timebar"><i id="tb" style="width:100%"></i></div>
+    <div class="sky"><img id="ship" src="img/game/game_rocket_ship.webp" alt=""><div id="flame"></div></div>
+    <div class="panel" id="q"></div>`;
+  p.appendChild(A.quitBtn(goTitle));
+  A.show('play');
+  G = {keys: 0, miss: 0, power: 0, m: 0, jt: null, deck: A.shuffle(POOL)};
+  next();
+  A.countdown(() => { G.t0 = Date.now(); timer = setInterval(tick, 100); A.onKey(onKey); A.$('#ship').classList.add('go'); });
+}
+function tick() {
+  const left = Math.max(0, TIME - (Date.now() - G.t0) / 1000);
+  A.$('#time').textContent = Math.ceil(left); A.$('#tb').style.width = (left / TIME * 100) + '%';
+  if (left <= 0) end();
+}
+function next() { if (!G.deck.length) G.deck = A.shuffle(POOL); const w = G.deck.pop(); G.jt = new JT(w[0], w[1]); draw(); }
+function draw() { A.$('#q').innerHTML = A.qHTML(G.jt); }
+function onKey(k) {
+  if (k === 'Escape') return goTitle();
+  const r = A.press(G.jt, k, G); if (!r) return;
+  if (r === 'miss') { G.power = Math.max(0, G.power - 1); upd(); return; }
+  G.power++; upd(); draw();
+  const f = A.$('#flame'); f.classList.remove('boost'); void f.offsetWidth; f.classList.add('boost');
+  if (r === 'done') { A.SND.ok(); next(); }
+}
+function upd() {
+  A.$('#km').textContent = fmt(kmAt(G.power));
+  let m = 0; for (let i = 0; i < MILES.length; i++) if (G.power >= MILES[i][0]) m = i;
+  if (m > G.m) { G.m = m; A.toast(`✨ ${MILES[m][1]} に到達！ ${MILES[m][4]}`); A.SND.clear(); }
+  A.$('#mile').textContent = '🚀 ' + MILES[G.m][1];
+  A.$('#bg').style.backgroundImage = `url(img/game/game_rocket_bg${MILES[G.m][3]}.webp)`;
+}
+function end() {
+  clearInterval(timer); A.onKey(null);
+  const acc = Math.round(G.keys / Math.max(1, G.keys + G.miss) * 100);
+  const nb = A.setBest('rocket', {k: G.power, m: G.m}, (a, b) => a.k > b.k);
+  const nx = MILES[G.m + 1];
+  A.result({
+    img: 'img/game/game_rocket_ship.webp', title: `${MILES[G.m][1]}まで到達！`, big: fmt(kmAt(G.power)),
+    sub: nx ? `あと ${nx[0] - G.power} 打で「${nx[1]}」だった！` : '土星まで行った！ 宇宙のはてをめざせ！',
+    stats: [['正しく打った文字', G.keys], ['正確さ', acc + '%']],
+    keys: G.keys, nb: nb && G.power > 0, again: start, back: goTitle
+  });
+}
+goTitle();
+
+</script>
+</body>
+</html>

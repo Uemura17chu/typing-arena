@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>もぐらたたき｜タイピングアリーナ</title>
+<link rel="stylesheet" href="css/arena.css">
+<style>
+.mole{position:absolute;width:19%;transform:translate(-50%,-88%);animation:up .25s ease-out;transform-origin:50% 100%}
+.mole img{width:100%;display:block;filter:drop-shadow(0 4px 4px #0004)}
+.mole .sign{position:absolute;left:8%;right:8%;top:8%;height:27%;display:grid;place-items:center;font-weight:900;color:#3a2410;font-size:clamp(11px,2vw,22px);line-height:1.1;text-align:center;overflow:hidden}
+.mole.down{animation:dn .3s forwards}
+.mole.shake{animation:mshake .25s}
+.mole .hammer{position:absolute;width:70%;right:-40%;top:-30%;transform-origin:80% 90%;animation:swing .25s ease-in forwards}
+@keyframes up{from{clip-path:inset(0 0 100% 0);transform:translate(-50%,-40%)}to{clip-path:inset(0);transform:translate(-50%,-88%)}}
+@keyframes dn{to{transform:translate(-50%,-30%);opacity:0}}
+@keyframes mshake{25%{margin-left:-5px}75%{margin-left:5px}}
+@keyframes swing{from{transform:rotate(-70deg)}to{transform:rotate(10deg)}}
+
+</style>
+</head>
+<body>
+<div class="scr" id="title"></div>
+<div class="scr" id="play"></div>
+<div class="scr" id="result"></div>
+<script src="js/kana.js"></script>
+<script src="js/data.js"></script>
+<script src="js/arena.js"></script>
+<script>
+A.header("🔨 もぐらたたき");
+/* もぐらたたき：顔を出したもぐらの言葉を打つ（60秒） */
+const TIME = 60;
+const HOLES = [[22, 56], [50, 56], [78, 56], [20, 80], [50, 80], [79, 80]]; // 背景の穴の位置（%）
+const POOL = A.wordsByLen(2, 5);
+let G = null, timer = null;
+
+function goTitle() {
+  clearInterval(timer);
+  const b = A.best('mole');
+  A.title({
+    bg: 'img/game/game_mole_bg.webp', chara: 'img/game/game_mole_mole.webp',
+    title: 'もぐらたたき', lead: 'もぐらが持っている看板の言葉を打つと、ハンマーでポカッ！',
+    how: ['もぐらは少しするとにげてしまう', '続けてたたくとコンボでボーナス', '制限時間は60秒'],
+    best: b ? `ベスト：${b}ひき` : '', start
+  });
+}
+function start() {
+  const p = A.$('#play');
+  p.innerHTML = `<div class="pbg" style="background:linear-gradient(#bfe6ff,#e9f7d9)"></div>
+    <div class="hud"><span>⏱ <b id="time">${TIME}</b></span><span>🔨 <b id="score">0</b> ひき</span><span>🔥 <b id="combo">0</b> コンボ</span></div>
+    <div class="timebar"><i id="tb" style="width:100%"></i></div>
+    <div class="stage" id="stage" style="background-image:url(img/game/game_mole_bg.webp)"></div>
+    <div class="panel" id="q"></div>`;
+  p.appendChild(A.quitBtn(goTitle));
+  A.show('play');
+  G = {keys: 0, miss: 0, score: 0, combo: 0, maxCombo: 0, left: TIME, jt: null, mole: null, hole: -1, deck: A.shuffle(POOL), run: false};
+  A.countdown(() => {
+    G.run = true; G.t0 = Date.now(); pop();
+    timer = setInterval(tick, 100);
+    A.onKey(onKey);
+  });
+}
+function tick() {
+  const left = Math.max(0, TIME - (Date.now() - G.t0) / 1000);
+  A.$('#time').textContent = Math.ceil(left); A.$('#tb').style.width = (left / TIME * 100) + '%';
+  if (G.mole && Date.now() > G.until) escape();
+  if (left <= 0) end();
+}
+function pop() {
+  if (!G.run) return;
+  if (!G.deck.length) G.deck = A.shuffle(POOL);
+  const w = G.deck.pop(); G.jt = new JT(w[0], w[1]);
+  let h; do { h = Math.floor(Math.random() * HOLES.length); } while (h === G.hole); G.hole = h;
+  const [x, y] = HOLES[h], m = document.createElement('div');
+  m.className = 'mole'; m.style.left = x + '%'; m.style.top = y + '%';
+  m.innerHTML = `<img src="img/game/game_mole_mole.webp" alt=""><span class="sign">${escH(w[0])}</span>`;
+  A.$('#stage').appendChild(m); G.mole = m;
+  G.until = Date.now() + 2600 + G.jt.total * 420 - Math.min(G.score, 25) * 40;
+  draw();
+}
+function draw() { A.$('#q').innerHTML = A.qHTML(G.jt); }
+function onKey(k) {
+  if (k === 'Escape') return goTitle();
+  if (!G.mole) return;
+  const r = A.press(G.jt, k, G);
+  if (r === 'miss') { G.mole.classList.remove('shake'); void G.mole.offsetWidth; G.mole.classList.add('shake'); return; }
+  if (!r) return;
+  draw();
+  if (r === 'done') hit();
+}
+function hit() {
+  const m = G.mole; G.mole = null; G.score++; G.combo++; G.maxCombo = Math.max(G.maxCombo, G.combo);
+  if (G.combo % 5 === 0) { G.t0 = Math.min(G.t0 + 2000, Date.now()); A.toast(`🔥 ${G.combo}コンボ！ 時間+2秒`); }
+  A.$('#score').textContent = G.score; A.$('#combo').textContent = G.combo;
+  m.querySelector('img').src = 'img/game/game_mole_mole_hit.webp';
+  const hm = document.createElement('img'); hm.src = 'img/game/game_mole_hammer.webp'; hm.className = 'hammer'; m.appendChild(hm);
+  A.SND.ok(); setTimeout(() => { m.classList.add('down'); }, 260); setTimeout(() => { m.remove(); pop(); }, 520);
+}
+function escape() {
+  const m = G.mole; G.mole = null; G.combo = 0; A.$('#combo').textContent = 0;
+  m.classList.add('down'); A.toast('にげられた！');
+  setTimeout(() => { m.remove(); pop(); }, 380);
+}
+function end() {
+  clearInterval(timer); G.run = false; A.onKey(null);
+  const acc = Math.round(G.keys / Math.max(1, G.keys + G.miss) * 100);
+  const nb = A.setBest('mole', G.score, (a, b) => a > b);
+  A.result({
+    img: 'img/game/game_mole_mole_hit.webp', title: 'タイムアップ！', big: `${G.score} ひき`,
+    sub: G.score >= 20 ? 'もぐら名人！' : G.score >= 12 ? 'いい腕前！' : 'つぎはもっとたたこう！',
+    stats: [['正しく打った文字', G.keys], ['正確さ', acc + '%'], ['最大コンボ', G.maxCombo]],
+    keys: G.keys, nb: nb && G.score > 0, again: start, back: goTitle
+  });
+}
+goTitle();
+
+</script>
+</body>
+</html>
